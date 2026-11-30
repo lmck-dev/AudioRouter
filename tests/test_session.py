@@ -236,13 +236,13 @@ class UnwiredTest(unittest.TestCase):
 
 
 class SelfCheckTest(unittest.TestCase):
-    def make(self, graph, paused=False, enabled=True, conf=None):
+    def make(self, graph, paused=False, enabled=True, conf=None, pid=HOST):
         self.now = 0.0
         self.restarted, self.lines = [], []
         listener = Channel("listener", "Listener", "", kind=INPUT, enabled=enabled)
         conf = listening_conf() if conf is None else conf
         check = session.SelfCheck(lambda: [listener], self.restarted.append, is_paused=lambda: paused,
-                                  log=self.lines.append, clock=lambda: self.now, pid_of=lambda c: HOST,
+                                  log=self.lines.append, clock=lambda: self.now, pid_of=lambda c: pid,
                                   conf_of=lambda c: conf)
         check.use_graph(graph)
         return check
@@ -270,6 +270,24 @@ class SelfCheckTest(unittest.TestCase):
         self.tick(check, 2)
         self.assertEqual(self.restarted, ["listener"])
         self.assertIn("ar_listener_out2 (missing)", self.lines[0])
+
+    def test_an_enabled_channel_with_no_host_is_started(self):
+        # 30 Nov 2026: the Listener's host missed the start timeout at boot
+        # and was never tried again.
+        check = self.make(wired_graph(), pid=None)
+        self.tick(check)
+        self.assertEqual(self.restarted, [], "one look could be a restart mid-way")
+        self.tick(check)
+        self.assertEqual(self.restarted, ["listener"])
+        self.assertIn("host not running; starting it", self.lines[0])
+        self.tick(check, 5)
+        self.assertEqual(self.restarted, ["listener"], "no loop when it cannot start")
+
+    def test_a_disabled_or_paused_channel_with_no_host_is_left_alone(self):
+        for kwargs in ({"enabled": False}, {"paused": True}):
+            check = self.make(wired_graph(), pid=None, **kwargs)
+            self.tick(check, 3)
+            self.assertEqual(self.restarted, [], kwargs)
 
     def test_healthy_paused_or_disabled_is_left_alone(self):
         for kwargs, graph in (({}, wired_graph()), ({"paused": True}, wired_graph(mic_linked=False)),

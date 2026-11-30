@@ -744,7 +744,7 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument("slug")
     start.set_defaults(func=cmd_start)
 
-    stop = sub.add_parser("stop", help="stop one channel, or all of them")
+    stop = sub.add_parser("stop", help="stop one channel, or all of them (the login service starts an enabled channel again within a minute; disable it to keep it off)")
     stop.add_argument("slug", nargs="?")
     stop.set_defaults(func=cmd_stop)
 

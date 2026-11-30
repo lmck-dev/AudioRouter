@@ -384,7 +384,8 @@ def _read_conf(channel) -> str:
 
 
 class SelfCheck:
-    """For the login service: restart a channel whose own wiring has come undone.
+    """For the login service: restart a channel whose own wiring has come undone,
+    or start an enabled channel whose host is not running at all.
 
     Call `use_graph` with every graph update and `check` every second; it looks
     every `SELF_CHECK_S`. `restart(slug)` does the restart (under whatever lock
@@ -419,10 +420,15 @@ class SelfCheck:
                 continue
             pid = self._pid_of(channel)
             if pid is None:
-                continue
-            loose = unwired_streams(channel.slug, pid, graph)
-            loose += [f"{name} (missing)"
-                      for name in missing_nodes(expected_nodes(self._conf_of(channel)), pid, graph)]
+                # Enabled but no host (30 Nov 2026): at boot after an OS
+                # update the Listener's host did not show up within the start
+                # timeout, start() gave up, and nothing ever tried again - the
+                # wake word heard silence all day.
+                loose = ["host not running"]
+            else:
+                loose = unwired_streams(channel.slug, pid, graph)
+                loose += [f"{name} (missing)"
+                          for name in missing_nodes(expected_nodes(self._conf_of(channel)), pid, graph)]
             if not loose:
                 continue
             suspect[channel.slug] = loose
@@ -431,7 +437,10 @@ class SelfCheck:
             if now - self._repaired.get(channel.slug, -1e12) < SELF_CHECK_COOLDOWN_S:
                 continue
             self._repaired[channel.slug] = now
-            self._log(f"self-check: {channel.name}: {', '.join(loose)} not connected; restarting it")
+            if pid is None:
+                self._log(f"self-check: {channel.name}: host not running; starting it")
+            else:
+                self._log(f"self-check: {channel.name}: {', '.join(loose)} not connected; restarting it")
             try:
                 self._restart(channel.slug)
             except Exception as exc:  # noqa: BLE001 - the service must keep running
